@@ -92,11 +92,32 @@
         .student-item .student-name { flex: 0 1 auto; }
         .student-item:not(.absent-row) .student-name { flex: 0 0 170px; width: 170px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .student-item .emoji-btn, .student-item .student-photo { flex-shrink: 0; }
+        .att-tools { display: inline-flex; gap: 4px; flex-shrink: 0; }
+        .att-tool-btn { border: 1px solid #cbd5e1; background: #fff; border-radius: 8px; padding: 3px 7px; font-size: 14px; cursor: pointer; }
         .row-divider { position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; background: #000; z-index: 1; pointer-events: none; }
         .split-head { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 8px; direction: ltr; }
         .split-head .sh-left { box-sizing: border-box; background: linear-gradient(135deg, #e53935, #ef5350); color: #fff; font-weight: 900; font-size: 14px; padding: 9px 12px; border-radius: 10px 0 0 10px; text-align: left; direction: rtl; }
         .split-head .sh-right { display: block; padding: 0; }
         .split-head .sh-present { display: block; box-sizing: border-box; width: 100%; background: #22b14c; color: #111; font-weight: 900; font-size: 14px; padding: 9px 12px; border: 4px solid #ffd400; border-radius: 6px; text-align: center; }
+    
+        /* ===== نمایش موبایل ===== */
+        @media (max-width: 560px) {
+            .student-list { max-height: none; overflow-x: hidden; }
+            .student-item { gap: 6px !important; padding: 8px 6px !important; flex-wrap: nowrap; }
+            .student-item .student-name { min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; text-align: right; }
+            .student-item.absent-row .student-name { text-align: left; }
+            .student-item:not(.absent-row) .student-name { width: auto !important; flex: 1 1 0 !important; }
+            .student-item .emoji-btn { width: 44px; height: 44px; min-width: 44px; padding: 0; }
+            .student-photo { width: 40px !important; height: 40px !important; }
+            .absent-mark { font-size: 14px; }
+            .row-divider { display: none; }
+            .att-tools { gap: 2px; }
+            .att-tool-btn { padding: 2px 5px; font-size: 12px; }
+            .split-head .sh-left, .split-head .sh-present { font-size: 12px; padding: 7px 8px; }
+            .split-head .sh-present { border-width: 3px; }
+            .absent-summary { font-size: 12px; }
+            .absent-summary .sum-badge { font-size: 12px; padding: 3px 8px; }
+        }
     </style>
     <title>سیستم حضور و غیاب مدرسه شهید نیاسری1</title>
     <style>
@@ -1577,7 +1598,8 @@
                         grade: String(r['پایه'] ?? '').trim(),
                         class: toEnDigits(r['شماره کلاس']),
                         teacher: String(r['معلم'] ?? '').trim(),
-                        photo: typeof toDirectImageUrl === 'function' ? toDirectImageUrl(String(r['عکس'] ?? '').trim()) : ''
+                        photo: typeof toDirectImageUrl === 'function' ? toDirectImageUrl(String(r['عکس'] ?? '').trim()) : '',
+                        kodMelli: toEnDigits(r['کد ملی'])
                     }))
                     .filter(s => s.name || s.family);
                 try { localStorage.setItem('att_students_cache', JSON.stringify(students)); } catch (e) {}
@@ -1712,13 +1734,70 @@
             }
             
             listDiv.innerHTML = filtered.map((s, i) => `
-                <div class="student-item${i % 2 ? ' alt' : ''}" style="--card-accent:${ROW_ACCENTS[i % ROW_ACCENTS.length]}" onclick="toggleAbsent(${i}, '${s.name}', '${s.family}')">
+                <div class="student-item${i % 2 ? ' alt' : ''}" data-ref="${attRef(s)}" style="--card-accent:${ROW_ACCENTS[i % ROW_ACCENTS.length]}" onclick="toggleAbsent(${i}, '${s.name}', '${s.family}')">
                     <span class="row-divider"></span>
                     <span class="student-name">${i + 1}. ${s.name} ${s.family}</span>
                     <button class="emoji-btn" id="emoji${i}" data-photo="${s.photo || ''}">${s.photo ? `<img class="student-photo" loading="lazy" src="${s.photo}" alt="">` : '🙋‍♂️'}</button>
+                    <span class="att-tools"><button class="att-tool-btn" title="گرفتن عکس با دوربین" onclick="event.stopPropagation();attPick(this,true)">📸</button><button class="att-tool-btn" title="انتخاب عکس از فایل" onclick="event.stopPropagation();attPick(this,false)">🖼️</button></span>
                 </div>
             `).join('');
             updateAbsentSummary();
+        }
+
+        // ===== ویرایش عکس دانش‌آموز از همین صفحه (دوربین یا فایل) =====
+        function attRef(s) {
+            window._attRefs = window._attRefs || [];
+            window._attRefs.push(s);
+            return window._attRefs.length - 1;
+        }
+        function attPick(el, useCamera) {
+            const row = el.closest('.student-item');
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'image/*';
+            if (useCamera) input.setAttribute('capture', 'environment');
+            input.onchange = () => { if (input.files && input.files[0]) attUpload(row, input.files[0]); };
+            input.click();
+        }
+        function attUpload(row, file) {
+            if (file.size > 8 * 1024 * 1024) { alert('عکس باید کمتر از ۸MB باشد'); return; }
+            const ref = Number(row.dataset.ref);
+            const s = (window._attRefs || [])[ref];
+            if (!s) return;
+            const rd = new FileReader();
+            rd.onload = e => {
+                const img = new Image();
+                img.onload = () => {
+                    const max = 240;
+                    let w = img.width, h = img.height;
+                    if (w > h) { if (w > max) { h = Math.round(h * max / w); w = max; } }
+                    else { if (h > max) { w = Math.round(w * max / h); h = max; } }
+                    const cv = document.createElement('canvas');
+                    cv.width = w; cv.height = h;
+                    cv.getContext('2d').drawImage(img, 0, 0, w, h);
+                    const dataUrl = cv.toDataURL('image/jpeg', 0.75);
+                    s.photo = dataUrl;
+                    // به‌روزرسانی همان ردیف بدون رندر مجدد (وضعیت غیبت حفظ می‌شود)
+                    const btn = row.querySelector('.emoji-btn');
+                    if (btn) {
+                        btn.dataset.photo = dataUrl;
+                        const absent = row.classList.contains('absent-row');
+                        btn.innerHTML = `<img class="student-photo" src="${dataUrl}" alt="">` + (absent ? '<span class="absent-mark">🙁</span>' : '');
+                    }
+                    try { localStorage.setItem('att_students_cache', JSON.stringify(students)); } catch (err) {}
+                    if (SCHOOL_SHEET_URL && s.kodMelli) {
+                        fetch(SCHOOL_SHEET_URL, {
+                            method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ action: 'update', kodMelli: s.kodMelli, data: { 'عکس': dataUrl } })
+                        }).then(() => alert('✅ عکس ذخیره و به شیت ارسال شد'))
+                          .catch(() => alert('❌ خطا در ارسال عکس به شیت'));
+                    } else {
+                        alert('✅ عکس در برنامه ذخیره شد (کد ملی یا آدرس شیت موجود نیست)');
+                    }
+                };
+                img.src = e.target.result;
+            };
+            rd.readAsDataURL(file);
         }
 
         // تبدیل عدد به ارقام فارسی
@@ -1949,7 +2028,7 @@
         }
 
         // حذف غیبت
-        async function deleteAbsence(grade, classNum, date) {
+        async function deleteAbsence(grade, classNum, date, teacher, time) {
             const confirmMessage = `آیا مطمئن هستید که می‌خواهید غیبت پایه ${grade} کلاس ${classNum} را در تاریخ ${date} حذف کنید؟`;
             
             document.getElementById('confirmMessage').textContent = confirmMessage;
@@ -1958,7 +2037,9 @@
             window.pendingDeletion = {
                 grade: grade,
                 classNum: classNum,
-                date: date
+                date: date,
+                teacher: teacher || '',
+                time: time || ''
             };
         }
 
@@ -1988,18 +2069,21 @@
             
             // حذف غیبت
             if (window.pendingDeletion.grade && window.pendingDeletion.classNum && window.pendingDeletion.date) {
-                const { grade, classNum, date } = window.pendingDeletion;
+                const { grade, classNum, date, teacher, time } = window.pendingDeletion;
                 const result = await callAPI('deleteAbsence', {
                     grade: grade,
                     class: classNum,
-                    date: date
+                    date: date,
+                    teacher: teacher,
+                    time: time
                 });
+                window.pendingDeletion = null;
                 
                 if (result.success) {
                     alert('غیبت با موفقیت حذف شد ✅');
                     loadDailyReport();
                 } else {
-                    alert('خطا در حذف غیبت: ' + (result.message || 'خطای ناشناخته'));
+                    alert('خطا در حذف غیبت: ' + (result.message || 'خطای ناشناخته') + '\n\nپاسخ سرور: ' + JSON.stringify(result));
                 }
             }
             // حذف دانش‌آموز
@@ -2078,7 +2162,7 @@
                 
                 // اضافه کردن دکمه حذف
                 html += `<div style="text-align: left; margin: 10px 0;">
-                            <button class="delete-absence-btn" onclick="deleteAbsence('${a.grade}', '${a.class}', '${a.date}')">
+                            <button class="delete-absence-btn" onclick="deleteAbsence('${a.grade}', '${a.class}', '${a.date}', '${a.teacher}', '${a.time}')">
                                 🗑️ حذف این ثبت غیبت
                             </button>
                          </div>`;
