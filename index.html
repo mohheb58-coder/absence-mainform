@@ -805,6 +805,7 @@
             </div>
             <div id="dailyReportDate" style="text-align: center; color: #FF6B6B; font-weight: bold; font-size: 16px; margin-bottom: 15px;"></div>
             <div id="dailyReportContent"></div>
+            <label style="display:block;margin-bottom:10px;font-weight:bold;"><input type="checkbox" id="absLinkToggle" onchange="localStorage.setItem('absLinkOn', this.checked ? '1' : '0')"> 📝 لینک فرم دلیل غیبت در کپی گزارش</label>
             <div class="button-group">
                 <button class="btn btn-success btn-small" onclick="copyDailyReport()">کپی برای اولیا</button>
                 <button class="btn btn-small" onclick="generateImageReport()">🖼️ گزارش تصویری</button>
@@ -1958,6 +1959,17 @@
             }
         }
 
+        // ارسال خودکار غیبت‌های کلاس (با کد ملی) به فهرست اولیا؛ بی‌صدا و بدون تأثیر روی ثبت اصلی
+        function sendAbsentToParents(grade, classNum, date) {
+            const list = Array.from(currentAbsent).map(full => {
+                const st = students.find(s => (s.name + ' ' + s.family) === full
+                    && String(s.grade) === String(grade) && String(s.class) === String(classNum));
+                return st ? { nationalId: st.kodMelli || '', name: st.name, family: st.family, grade: grade, classNum: classNum } : null;
+            }).filter(x => x && x.nationalId);
+            if (!list.length) return;
+            callAPI('appendAbsentList', { date: date, students: list }).catch(() => {});
+        }
+
         // ثبت غیبت
         async function submitAbsence() {
             const grade = document.getElementById('gradeSelect').value;
@@ -2006,6 +2018,7 @@
                     return st ? { name: st.name, family: st.family } : { name: full, family: '' };
                 })
             });
+            if (result && result.success && Array.isArray(result.data) === false && typeof sendAbsentToParents === 'function') { sendAbsentToParents(grade, classNum, today); }
 
             if (result.success) {
                 showMessage('teacherMessage', 'غیبت با موفقیت ثبت شد ✅', 'success');
@@ -2363,6 +2376,8 @@
         }
 
         // کپی گزارش روز
+        const ABSENCE_FORM_URL = 'https://mohheb58-coder.github.io/absence-reason/';
+        document.addEventListener('DOMContentLoaded', () => { const t = document.getElementById('absLinkToggle'); if (t) t.checked = localStorage.getItem('absLinkOn') !== '0'; });
         async function copyDailyReport() {
             const today = new Date().toLocaleDateString('fa-IR');
             const result = await callAPI('getDailyAbsences', {date: today});
@@ -2410,6 +2425,10 @@
             
             text += `\n${'─'.repeat(30)}\n`;
             text += `جمع کل غایبین: ${totalAbsent} نفر`;
+            // لینک فرم دلیل غیبت همان روز (اولیا با کد ملی دانش‌آموز دلیل را ثبت می‌کنند)
+            const enDay = today.replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0))
+                .split('/').map((p, i) => i > 0 ? p.padStart(2, '0') : p).join('/');
+            if (localStorage.getItem('absLinkOn') !== '0')             text += `\n\n📝 برای ثبت دلیل غیبت فرزندتان، کد ملی او را در این لینک وارد کنید:\n${ABSENCE_FORM_URL}?d=${enDay}`;
             
             if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(text).then(() => {
